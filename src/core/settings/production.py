@@ -11,4 +11,7 @@ DATABASES = {
     'default': DEFAULT_CONNECTION
 }
 
-CORS_ALLOWED_ORIGINS = []
+CORS_ALLOWED_ORIGINS = [
+    "https://usriflem1.com",
+    "https://www.usriflem1.com",
+]
