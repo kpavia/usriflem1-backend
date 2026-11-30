@@ -9,7 +9,7 @@ class SRSVolume(models.Model):
 
 
 class Srs(models.Model):
-    serial_number = models.PositiveIntegerField()
+    serial_number = models.PositiveIntegerField(db_index=True)
     firearm = models.ForeignKey('m1.Firearm', on_delete=models.DO_NOTHING, null=True)
     model = models.CharField(max_length=20, null=True, blank=True)
     date = models.CharField(max_length=6)

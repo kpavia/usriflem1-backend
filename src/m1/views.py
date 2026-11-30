@@ -2,8 +2,11 @@ from django.shortcuts import render
 from django.db.models import (Case, When, Value, IntegerField)
 from m1.forms import RifleDateForm
 from m1.tasks import rifle_data, get_videos
-from m1.models import Video
-from m1.serializers import (VideoSerializer, SerialNumberMakerSerializer)
+from m1.models import Video, Srs
+from m1.serializers import (
+    VideoSerializer, SerialNumberMakerSerializer,
+    SrsLookupSerializer, SrsSerialNumberSerializer
+)
 from rest_framework import (generics, status)
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -91,3 +94,24 @@ class SerialNumberView(APIView):
             rifle = rifle_data(serializer.validated_data)
             return Response(rifle, status=status.HTTP_200_OK)
         return Response(status=status.HTTP_400_BAD_REQUEST)
+
+
+class SrsLookupView(APIView):
+
+    def get(self, request):
+        params = SrsSerialNumberSerializer(data=request.query_params)
+        if params.is_valid(raise_exception=True):
+            serial_number = params.validated_data['serial_number']
+            records = (
+                Srs.objects.filter(serial_number=serial_number)
+                .select_related('firearm', 'srs_volume')
+                .order_by('serial_number')
+            )
+
+            response = {
+                'serial_number': serial_number,
+                'records': SrsLookupSerializer(records, many=True).data,
+                'count': records.count()
+            }
+
+            return Response(response, status=status.HTTP_200_OK)

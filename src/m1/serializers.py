@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from m1.models import (Video, Receiver)
+from m1.models import (Video, Receiver, Srs)
 
 
 class VideoSerializer(serializers.ModelSerializer):
@@ -28,3 +28,18 @@ class SerialNumberMakerSerializer(serializers.Serializer):
         if maker.upper() not in Receiver.MAKER_CHOICES.keys():
             raise serializers.ValidationError('Not a valid maker')
         return maker.upper()
+
+class SrsSerialNumberSerializer(serializers.Serializer):
+    serial_number = serializers.IntegerField(min_value=0, max_value=6100499)
+
+
+class SrsLookupSerializer(serializers.ModelSerializer):
+    firearm = serializers.StringRelatedField()
+    source = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Srs
+        fields = ['serial_number', 'firearm', 'model', 'date', 'usage', 'source']
+
+    def get_source(self, obj):
+        return obj.srs_volume.source if obj.srs_volume else None
