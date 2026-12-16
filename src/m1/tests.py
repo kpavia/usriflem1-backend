@@ -33,24 +33,6 @@ from m1.tasks import (
     rifle_data,
 )
 
-REQUIRED_EDUCATION_VIDEO_TITLES = [
-    'M1 Garand Firearm Maintenance: Part 1 Disassembly',
-    'M1 Garand Firearm Maintenance: Part 2 Cleaning',
-    'M1 Garand Firearm Maintenance: Part 3 Lubrication',
-    'M1 Garand Firearm Maintenance: Part 4 Reassembly',
-    'The 7th Round Stoppage',
-    'Rifle Marksmanship with the M1 Rifle (1942), Part 1',
-    'Rifle Marksmanship with the M1 Rifle (1942), Part 2',
-    'US Army Rifle Cleanliness (1943)',
-    'Principles of Operation (1943)',
-    'Early M1 Rifle Production',
-    'Navy M1 Garand Conversions to 7.62mm',
-    'Navy 7.62mm Conversion M1 Garand - Mk2 Mod1',
-    'Gas Trap M1 Garand',
-    'C&Rsenal: M1 Garand',
-]
-
-
 class GetOpRodTests(TestCase):
 
     def setUp(self):
@@ -303,30 +285,6 @@ class IndexViewTests(TestCase):
     def test_display_ga_true_for_production_host(self):
         response = self.client.get(reverse('homepage'), HTTP_HOST='usriflem1.com')
         self.assertTrue(response.context['display_ga'])
-
-
-class EducationViewTests(TestCase):
-
-    def _create_video(self, title, order):
-        return Video.objects.create(
-            link=f'https://youtu.be/{order}', title=title, category=Video.MILITARY, order=order
-        )
-
-    def test_renders_when_all_required_videos_exist(self):
-        for order, title in enumerate(REQUIRED_EDUCATION_VIDEO_TITLES):
-            self._create_video(title, order)
-
-        response = self.client.get(reverse('education'))
-        self.assertEqual(response.status_code, 200)
-
-    def test_raises_when_a_required_video_is_missing(self):
-        # get_videos() looks up each of the 14 hardcoded titles with .get(),
-        # so deleting or renaming any one of them 500s the education page.
-        for order, title in enumerate(REQUIRED_EDUCATION_VIDEO_TITLES[:-1]):
-            self._create_video(title, order)
-
-        with self.assertRaises(Video.DoesNotExist):
-            self.client.get(reverse('education'))
 
 
 class VideoModelTests(TestCase):

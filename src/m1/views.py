@@ -1,7 +1,7 @@
 from django.shortcuts import render
 from django.db.models import (Case, When, Value, IntegerField)
 from m1.forms import RifleDateForm
-from m1.tasks import rifle_data, get_videos
+from m1.tasks import rifle_data
 from m1.models import Video, Srs
 from m1.serializers import (
     VideoSerializer, SerialNumberMakerSerializer,
@@ -63,12 +63,6 @@ def index(request):
         form = RifleDateForm()
     context['form'] = form
     return render(request, 'm1/index.html', context)
-
-
-def education_view(request):
-    videos = get_videos()
-    pprint(videos.get('principles_of_operation').title)
-    return render(request, 'm1/base_education.html', videos)
 
 
 class VideoListView(generics.ListAPIView):
