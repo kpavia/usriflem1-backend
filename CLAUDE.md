@@ -68,7 +68,12 @@ handles this itself).
 
 `production.py` is what Heroku uses via the `Procfile` (`gunicorn src.core.wsgi --preload`).
 It sets `DEBUG` from the `DEBUG` env var and restricts CORS to `https://usriflem1.com` and
-`https://www.usriflem1.com`.
+`https://www.usriflem1.com`. It also enforces HTTPS: `SECURE_PROXY_SSL_HEADER` (required
+on Heroku, which terminates TLS at its router — removing it makes `SECURE_SSL_REDIRECT`
+loop), `SECURE_SSL_REDIRECT`, secure session/CSRF cookies, and HSTS. `SECURE_HSTS_SECONDS`
+starts at 3600 (1 hour) and is meant to be raised to 31536000 (1 year) once HTTPS is
+confirmed working; HSTS include-subdomains and preload are deliberately off, so `check
+--deploy` warns about them (W005, W021) — that's expected.
 
 ## Architecture
 
@@ -172,8 +177,8 @@ document known bugs (e.g. Python-side lookups crashing on null serials) — when
 remove its decorator. There are no tests yet for `SerialNumberView` or `SrsLookupView`, and
 `user/tests.py` / `account/tests.py` are empty stubs.
 
-**Python versions:** Heroku runs Python 3.12 (`.python-version`); the dev venv runs 3.14.
-Django 5.2 supports both, but only from 5.2.8 onward — don't pin Django below that, or the
-`IndexViewTests` break on 3.14 (`AttributeError: 'super' object has no attribute 'dicts'`).
+**Python versions:** both Heroku and the dev venv run Python 3.14 (`.python-version`).
+Django 5.2 supports 3.14 only from 5.2.8 onward — don't pin Django below that, or the
+`IndexViewTests` break (`AttributeError: 'super' object has no attribute 'dicts'`).
 A `UserWarning: No directory at: .../staticfiles/` during tests just means `collectstatic`
 hasn't been run locally; it's harmless.
