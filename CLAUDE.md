@@ -11,10 +11,12 @@ stock cartouche, etc.) that were fitted to it based on documented serial-number 
 It also offers a Springfield Research Service (SRS) record lookup and a list of embedded
 videos.
 
-The site is mid-migration from server-rendered Django templates to a separate React
-frontend. Only the homepage template (`/`) remains; everything else, including the videos
-page (`/videos` on the frontend), is served from DRF endpoints under `/api/v1/` (served from
-`api.usriflem1.com`).
+This backend is API-only: it serves DRF endpoints under `/api/v1/` (on
+`api.usriflem1.com`) plus the Django admin, and has no templates or site pages of its own —
+`/` returns 404 by design. All user-facing pages (home, serial-number lookup, SRS lookup,
+videos) live in the separate React frontend (`../../frontend/usriflem1-frontend`, served at
+`usriflem1.com`), which calls only the three `/api/v1/` endpoints. The old server-rendered
+pages (homepage form, education page) and their crispy-forms dependency were removed.
 
 ## Commands
 
@@ -100,7 +102,6 @@ Three Django apps under `src/`:
 
 | Route | View | Purpose |
 |---|---|---|
-| `/` | `index` | Template homepage with the serial-number form |
 | `/admin/` | Django admin | All `m1` models are registered (data entry happens here) |
 | `/api/v1/videos/` | `VideoListView` | Video list for the React frontend |
 | `/api/v1/serial-number/lookup/?serial_number=&maker=` | `SerialNumberView` | Returns the raw `rifle_data` dict |
@@ -118,26 +119,22 @@ other part model (`get_op_rod`, `get_bolt`, `get_bullet_guide`, `get_cartouche`,
 and assembles one dict describing every part likely fitted to that rifle. If no `Receiver`
 matches, it returns `{}`.
 
-Note: `get_op_rod`, `get_bolt`, and `get_bullet_guide` load all rows for the maker and
-compare serials in Python; the rest filter in the DB with `starting_serial__lte` /
-`ending_serial__gte`. Prefer the DB-filter style for new lookups — the Python-side ones
-will `TypeError` on rows with null serials (only `get_op_rod` excludes nulls).
+All lookups filter in the DB with `maker=`, `starting_serial__lte=sn`,
+`ending_serial__gte=sn`. Serial fields are nullable on most part models, and this pattern
+silently skips rows with either bound null (e.g. post-war op rods dated by
+`year_range_*`). Don't loop over rows comparing serials in Python — that's how a single
+range-less row once crashed every lookup for its maker.
 
-Two callers:
-- **`SerialNumberView`** (API) validates query params with `SerialNumberMakerSerializer`
-  (digits only, ≤ 6,100,500, maker uppercased and checked against `Receiver.MAKER_CHOICES`)
-  and returns the `rifle_data` dict as-is — its keys are the API contract with the
-  frontend.
-- **`index`** (template) validates `RifleDateForm` (`m1/forms.py`) and reshapes the dict
-  into human-readable strings in `context['rifle']`; on no match it re-renders with
-  `error: True`.
+Its only caller is **`SerialNumberView`**, which validates query params with
+`SerialNumberMakerSerializer` (digits only, ≤ 6,100,500, maker uppercased and checked
+against `Receiver.MAKER_CHOICES`) and returns the `rifle_data` dict as-is — its keys are the
+API contract with the frontend, which formats them for display.
 
 When adding a new part category: add a model in `m1/models.py` following the existing
 `maker`/`drawing_number`/`starting_serial`/`ending_serial`/`notes` shape, add a
-`get_<part>(sn, maker)` lookup function in `m1/tasks.py` mirroring the DB-filter ones, wire
+`get_<part>(sn, maker)` lookup function in `m1/tasks.py` mirroring the existing ones, wire
 it into `rifle_data` (this automatically adds it to the API response — coordinate with the
-frontend), register it in `m1/admin.py`, and add a line to the `context['rifle']` dict in
-`m1/views.py::index` if the template page should show it.
+frontend, which must render the new key), and register it in `m1/admin.py`.
 
 ### SRS lookup
 
@@ -160,22 +157,18 @@ intentionally differs from the model's declared category order.
 
 Present in the code as of this writing — verify before relying on them:
 
-- In `index`, if `rifle_data` raises, the `except` only prints, and the following
-  `if not rifle` hits an `UnboundLocalError`.
-- In `index`, the op-rod line says "with a s/n range of" but interpolates `notes`, not
-  `sn_range`.
-- `index` displays any non-`SA` maker as "Winchester Repeating Arms".
 - `LOGIN_URL = 'login'` and the email SMTP settings refer to auth flows that don't exist.
 
 ## Tests
 
 `m1/tests.py` is a real `django.test.TestCase` suite, run by `python manage.py test` (from
 `src/`). Each test creates its own rows, so it doesn't depend on the contents of the local DB.
-It covers the per-part lookups in `m1/tasks.py`, `rifle_data`, `RifleDateForm`, the `index`
-view, the `Video` model constraint, and `/api/v1/videos/`. Tests marked `@expectedFailure`
-document known bugs (e.g. Python-side lookups crashing on null serials) — when fixing one,
-remove its decorator. There are no tests yet for `SerialNumberView` or `SrsLookupView`, and
-`user/tests.py` / `account/tests.py` are empty stubs.
+It covers the per-part lookups in `m1/tasks.py`, `rifle_data`, the `Video` model constraint, and all three API endpoints (`VideoListAPITests`,
+`SerialNumberLookupAPITests`, `SrsLookupAPITests`). The API tests pin the response shapes
+the React frontend depends on — including that "not found" is a 200 (`{}` for serial
+lookup, `count: 0` for SRS), not a 404 — so if a test there fails after an intentional API
+change, update the frontend in the same change. `user/tests.py` / `account/tests.py` are
+empty stubs.
 
 **Python versions:** both Heroku and the dev venv run Python 3.14 (`.python-version`).
 Django 5.2 supports 3.14 only from 5.2.8 onward — don't pin Django below that, or the

@@ -6,45 +6,43 @@ from m1.models import (
 
 
 def get_op_rod(sn, maker):
-    op_rods = OpRod.objects.all()
-    ww2_rods = op_rods.filter(maker=maker, starting_serial__isnull=False, ending_serial__isnull=False)
-    possible_op_rods = list()
-    for rod in ww2_rods:
-        if sn >= rod.starting_serial and sn <= rod.ending_serial:
-            possible_op_rods.append({
-                'drawing_number': rod.drawing_number,
-                'sn_range': f'{rod.starting_serial} - {rod.ending_serial}',
-                'notes': rod.notes
-            })
-    return possible_op_rods
+    # Rows with a null serial bound (e.g. post-war rods dated by year_range_*
+    # instead) never match an __lte/__gte comparison, so they're excluded here.
+    rods = OpRod.objects.filter(
+        maker=maker,
+        starting_serial__lte=sn,
+        ending_serial__gte=sn
+    )
+    return [{
+        'drawing_number': rod.drawing_number,
+        'sn_range': f'{rod.starting_serial} - {rod.ending_serial}',
+        'notes': rod.notes
+    } for rod in rods]
 
 
 def get_bolt(sn, maker):
-    bolts = Bolt.objects.filter(maker=maker)
-    possible_bolts = list()
-    if bolts:
-        for bolt in bolts:
-            if sn >= bolt.starting_serial and sn <= bolt.ending_serial:
-                possible_bolts.append({
-                    'drawing_number': bolt.drawing_number,
-                    'sn_range': f'{bolt.starting_serial} - {bolt.ending_serial}'
-                })
-        return possible_bolts
-    
-    return []
+    bolts = Bolt.objects.filter(
+        maker=maker,
+        starting_serial__lte=sn,
+        ending_serial__gte=sn
+    )
+    return [{
+        'drawing_number': bolt.drawing_number,
+        'sn_range': f'{bolt.starting_serial} - {bolt.ending_serial}'
+    } for bolt in bolts]
 
 
 def get_bullet_guide(sn, maker):
-    b_guides = BulletGuide.objects.filter(maker=maker)
-    possible_guides = list()
-    for b in b_guides:
-        if sn >=  b.starting_serial and sn <= b.ending_serial:
-            possible_guides.append({
-                'drawing_number': b.drawing_number,
-                'sn_range': f'{b.starting_serial} - {b.ending_serial}',
-                'notes': b.notes
-            })
-    return possible_guides
+    b_guides = BulletGuide.objects.filter(
+        maker=maker,
+        starting_serial__lte=sn,
+        ending_serial__gte=sn
+    )
+    return [{
+        'drawing_number': b.drawing_number,
+        'sn_range': f'{b.starting_serial} - {b.ending_serial}',
+        'notes': b.notes
+    } for b in b_guides]
 
 
 def get_cartouche(sn, maker):

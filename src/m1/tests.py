@@ -1,19 +1,20 @@
-from unittest import expectedFailure
 
 from django.db import IntegrityError
 from django.test import TestCase
 from django.urls import reverse
 
-from m1.forms import RifleDateForm
 from m1.models import (
     Bolt,
     BulletGuide,
     Cartouche,
+    Firearm,
     Follower,
     Hammer,
     OpRod,
     Receiver,
     Safety,
+    Srs,
+    SRSVolume,
     Trigger,
     TriggerGuard,
     TriggerHousing,
@@ -89,17 +90,12 @@ class GetBoltTests(TestCase):
     def test_no_bolts_for_maker_returns_empty_list(self):
         self.assertEqual(get_bolt(150, 'IHC'), [])
 
-    @expectedFailure
-    def test_null_serial_range_crashes_instead_of_being_skipped(self):
-        # Known bug: unlike get_op_rod, get_bolt never excludes rows with a
-        # null starting/ending serial before comparing against sn, so any
-        # Bolt row missing its range blows up the lookup for every serial
-        # number of that maker (TypeError: '>=' not supported between
-        # instances of 'int' and 'NoneType'). This test documents that; if
-        # it starts failing (i.e. passing), the bug has been fixed and the
-        # decorator should be removed.
+    def test_rows_without_a_serial_range_are_skipped(self):
+        # A Bolt saved without a range (allowed by the model) must not crash
+        # the lookup for every serial of that maker; it's simply excluded.
         Bolt.objects.create(maker='SA', drawing_number='NO-RANGE')
-        get_bolt(150, 'SA')
+        Bolt.objects.create(maker='SA', drawing_number='HALF-RANGE', starting_serial=100)
+        self.assertEqual([r['drawing_number'] for r in get_bolt(150, 'SA')], ['D1'])
 
 
 class GetBulletGuideTests(TestCase):
@@ -119,11 +115,10 @@ class GetBulletGuideTests(TestCase):
     def test_no_match_returns_empty_list(self):
         self.assertEqual(get_bullet_guide(9999, 'SA'), [])
 
-    @expectedFailure
-    def test_null_serial_range_crashes_instead_of_being_skipped(self):
-        # Same underlying bug as GetBoltTests.test_null_serial_range_crashes_instead_of_being_skipped.
+    def test_rows_without_a_serial_range_are_skipped(self):
         BulletGuide.objects.create(maker='SA', drawing_number='NO-RANGE')
-        get_bullet_guide(150, 'SA')
+        BulletGuide.objects.create(maker='SA', drawing_number='HALF-RANGE', ending_serial=200)
+        self.assertEqual([r['drawing_number'] for r in get_bullet_guide(150, 'SA')], ['D1'])
 
 
 class GetCartoucheTests(TestCase):
@@ -224,69 +219,6 @@ class RifleDataTests(TestCase):
         self.assertEqual(rifle_data({'serial_number': '1500', 'maker': 'W'}), {})
 
 
-class RifleDateFormTests(TestCase):
-
-    def test_valid_data(self):
-        form = RifleDateForm(data={'serial_number': '123456', 'maker': 'SA'})
-        self.assertTrue(form.is_valid())
-
-    def test_invalid_maker_choice_rejected(self):
-        form = RifleDateForm(data={'serial_number': '123456', 'maker': 'BOGUS'})
-        self.assertFalse(form.is_valid())
-        self.assertIn('maker', form.errors)
-
-    def test_missing_serial_number_rejected(self):
-        form = RifleDateForm(data={'maker': 'SA'})
-        self.assertFalse(form.is_valid())
-        self.assertIn('serial_number', form.errors)
-
-    def test_serial_number_over_max_length_rejected(self):
-        form = RifleDateForm(data={'serial_number': '1' * 11, 'maker': 'SA'})
-        self.assertFalse(form.is_valid())
-        self.assertIn('serial_number', form.errors)
-
-
-class IndexViewTests(TestCase):
-
-    def setUp(self):
-        Receiver.objects.create(
-            maker='SA', month='March', year=1943, starting_serial=100, ending_serial=200
-        )
-        Cartouche.objects.create(
-            maker='SA', cartouche='P', starting_serial=100, ending_serial=200, notes='flat'
-        )
-
-    def test_get_renders_blank_form(self):
-        response = self.client.get(reverse('homepage'))
-        self.assertEqual(response.status_code, 200)
-        self.assertIsInstance(response.context['form'], RifleDateForm)
-        self.assertNotIn('rifle', response.context)
-
-    def test_post_with_matching_serial_number_renders_rifle_details(self):
-        response = self.client.post(reverse('homepage'), {'serial_number': '150', 'maker': 'SA'})
-        self.assertEqual(response.status_code, 200)
-        rifle = response.context['rifle']
-        self.assertEqual(rifle['Maker'], 'Springfield Armory')
-        self.assertEqual(rifle['Serial Number'], 150)
-        self.assertEqual(rifle['Month'], 'March')
-        self.assertEqual(rifle['Year'], 1943)
-        self.assertNotIn('error', response.context)
-
-    def test_post_with_unmatched_serial_number_shows_error(self):
-        response = self.client.post(reverse('homepage'), {'serial_number': '999999', 'maker': 'SA'})
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.context['error'])
-        self.assertFalse(response.context['rifle'])
-
-    def test_display_ga_false_for_localhost_host(self):
-        response = self.client.get(reverse('homepage'), HTTP_HOST='localhost')
-        self.assertFalse(response.context['display_ga'])
-
-    def test_display_ga_true_for_production_host(self):
-        response = self.client.get(reverse('homepage'), HTTP_HOST='usriflem1.com')
-        self.assertTrue(response.context['display_ga'])
-
-
 class VideoModelTests(TestCase):
 
     def test_category_and_order_must_be_unique_together(self):
@@ -361,3 +293,175 @@ class VideoListAPITests(TestCase):
         response = self.client.get('/api/v1/videos/')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()), 4)
+
+
+class SerialNumberLookupAPITests(TestCase):
+    """GET /api/v1/serial-number/lookup/ — the React frontend's serial-number page."""
+
+    url = reverse('v1-serial-lookup')
+
+    def setUp(self):
+        Receiver.objects.create(
+            maker='SA', month='June', year=1944, starting_serial=1000, ending_serial=2000
+        )
+        Receiver.objects.create(
+            maker='W', month='May', year=1943, starting_serial=1000, ending_serial=2000
+        )
+        OpRod.objects.create(
+            maker='SA', drawing_number='D-OPROD', starting_serial=1000, ending_serial=2000, notes='op notes'
+        )
+        Bolt.objects.create(maker='SA', drawing_number='D-BOLT', starting_serial=1000, ending_serial=2000)
+        Cartouche.objects.create(maker='SA', cartouche='SA/GHS', starting_serial=1000, ending_serial=2000)
+
+    def get(self, **params):
+        return self.client.get(self.url, params)
+
+    def test_resolves_at_documented_path(self):
+        self.assertEqual(self.url, '/api/v1/serial-number/lookup/')
+
+    def test_match_returns_full_rifle_dict(self):
+        response = self.get(serial_number='1500', maker='SA')
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        # These keys are the contract with the frontend.
+        self.assertEqual(
+            set(body),
+            {
+                'month', 'year', 'sn', 'maker', 'op_rods', 'bolts', 'bullet_guides', 'stock',
+                'trigger_housings', 'trigger_guards', 'triggers', 'safeties', 'hammers',
+                'followers',
+            },
+        )
+        self.assertEqual(
+            (body['month'], body['year'], body['sn'], body['maker']), ('June', 1944, 1500, 'SA')
+        )
+        self.assertEqual(
+            body['op_rods'],
+            [{'drawing_number': 'D-OPROD', 'sn_range': '1000 - 2000', 'notes': 'op notes'}],
+        )
+        self.assertEqual(body['bolts'], [{'drawing_number': 'D-BOLT', 'sn_range': '1000 - 2000'}])
+        self.assertEqual(body['stock'], {'cartouche': 'SA/GHS', 'notes': None})
+        self.assertEqual(body['bullet_guides'], [])
+
+    def test_maker_is_case_insensitive(self):
+        response = self.get(serial_number='1500', maker='sa')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['maker'], 'SA')
+
+    def test_maker_selects_the_receiver(self):
+        response = self.get(serial_number='1500', maker='W')
+        self.assertEqual((response.json()['month'], response.json()['year']), ('May', 1943))
+
+    def test_no_matching_receiver_returns_200_with_empty_object(self):
+        # Current contract: "not found" is a 200 with {}, not a 404. The
+        # frontend relies on this; change both together.
+        response = self.get(serial_number='999999', maker='SA')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {})
+
+    def test_highest_allowed_serial_passes_validation(self):
+        self.assertEqual(self.get(serial_number='6100500', maker='SA').status_code, 200)
+
+    def test_invalid_serial_numbers_are_rejected(self):
+        for serial in ['abc', '12a4', '-5', '1.5', '6100501', '9999999', '12345678', '']:
+            with self.subTest(serial=serial):
+                response = self.get(serial_number=serial, maker='SA')
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('serial_number', response.json())
+
+    def test_makers_without_receiver_data_are_rejected(self):
+        # Only Receiver makers (SA, W) are valid, even though some part models
+        # also have IHC/HR rows.
+        for maker in ['IHC', 'HR', 'XX', '']:
+            with self.subTest(maker=maker):
+                response = self.get(serial_number='1500', maker=maker)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('maker', response.json())
+
+    def test_missing_params_are_rejected(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(set(response.json()), {'serial_number', 'maker'})
+
+    def test_post_is_not_allowed(self):
+        response = self.client.post(self.url, {'serial_number': '1500', 'maker': 'SA'})
+        self.assertEqual(response.status_code, 405)
+
+
+class SrsLookupAPITests(TestCase):
+    """GET /api/v1/srs/lookup/ — the React frontend's SRS lookup page."""
+
+    url = reverse('v1-srs-lookup')
+
+    def setUp(self):
+        garand = Firearm.objects.create(name='M1 Garand')
+        vol1 = SRSVolume.objects.create(source='Volume 1')
+        vol2 = SRSVolume.objects.create(source='Volume 2')
+        Srs.objects.create(
+            serial_number=14, firearm=garand, model='T1924', date='112648',
+            usage='SA Exhibit - Exp. Weapons', srs_volume=vol1,
+        )
+        Srs.objects.create(serial_number=500, firearm=garand, date='021936', usage='First', srs_volume=vol1)
+        Srs.objects.create(serial_number=500, firearm=garand, date='031940', usage='Second', srs_volume=vol2)
+        Srs.objects.create(serial_number=700, firearm=None, date='010142', usage='Orphan', srs_volume=None)
+
+    def get(self, **params):
+        return self.client.get(self.url, params)
+
+    def test_resolves_at_documented_path(self):
+        self.assertEqual(self.url, '/api/v1/srs/lookup/')
+
+    def test_match_returns_records_with_expected_shape(self):
+        response = self.get(serial_number='14')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                'serial_number': 14,
+                'records': [{
+                    'serial_number': 14,
+                    'firearm': 'M1 Garand',
+                    'model': 'T1924',
+                    'date': '112648',
+                    'usage': 'SA Exhibit - Exp. Weapons',
+                    'source': 'Volume 1',
+                }],
+                'count': 1,
+            },
+        )
+
+    def test_multiple_records_for_one_serial_are_all_returned(self):
+        body = self.get(serial_number='500').json()
+        self.assertEqual(body['count'], 2)
+        self.assertEqual(sorted(r['usage'] for r in body['records']), ['First', 'Second'])
+        self.assertEqual(sorted(r['source'] for r in body['records']), ['Volume 1', 'Volume 2'])
+
+    def test_null_firearm_and_volume_serialize_as_null(self):
+        record = self.get(serial_number='700').json()['records'][0]
+        self.assertIsNone(record['firearm'])
+        self.assertIsNone(record['source'])
+        self.assertIsNone(record['model'])
+
+    def test_no_record_returns_200_with_empty_list(self):
+        response = self.get(serial_number='999')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'serial_number': 999, 'records': [], 'count': 0})
+
+    def test_serial_bounds(self):
+        self.assertEqual(self.get(serial_number='0').status_code, 200)
+        self.assertEqual(self.get(serial_number='6100499').status_code, 200)
+
+    def test_invalid_serial_numbers_are_rejected(self):
+        for serial in ['abc', '-1', '1.5', '6100500', '']:
+            with self.subTest(serial=serial):
+                response = self.get(serial_number=serial)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('serial_number', response.json())
+
+    def test_missing_serial_is_rejected(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('serial_number', response.json())
+
+    def test_post_is_not_allowed(self):
+        self.assertEqual(self.client.post(self.url, {'serial_number': '14'}).status_code, 405)

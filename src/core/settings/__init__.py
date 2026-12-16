@@ -42,8 +42,6 @@ AUTH_USER_MODEL = 'user.User'
 # Application definition
 
 INSTALLED_APPS = [
-    'crispy_forms',
-    'crispy_bootstrap5',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -143,14 +141,6 @@ STATIC_URL = '/static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-
-# crispy forms settings
-# crispy forms documentation: https://django-crispy-forms.readthedocs.io/en/latest/install.html
-# crispy forms 5: https://github.com/django-crispy-forms/crispy-bootstrap5
-# using this to style the register form
-
-CRISPY_ALLOWED_TEMPLATE_PACKS = 'bootstrap5'
-CRISPY_TEMPLATE_PACK = 'bootstrap5'
 
 # set where a user goes if they try to access restricted pages
 LOGIN_URL = 'login'
