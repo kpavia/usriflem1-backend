@@ -98,6 +98,9 @@ Three Django apps under `src/`:
 - **`account`** — thin `Account` model (one-to-one with `User`, plus a `uuid`). Views/tests
   are still stubs.
 
+`user` and `account` are unused today but **intentionally kept** as groundwork for a planned
+login feature — see "Planned: user login" below. Don't remove them as dead code.
+
 ### Routes
 
 | Route | View | Purpose |
@@ -153,17 +156,28 @@ a video only requires a `Video` row (via admin). `Video.Meta` also has its own d
 both orderings in mind if you touch video sort logic, since the view's `category_rank`
 intentionally differs from the model's declared category order.
 
-## Known issues
+## Planned: user login
 
-Present in the code as of this writing — verify before relying on them:
+A login feature is planned but not built. Pieces already in place for it, all currently
+unused — keep them:
 
-- `LOGIN_URL = 'login'` and the email SMTP settings refer to auth flows that don't exist.
+- the `user` app (custom `User` as `AUTH_USER_MODEL`, `Profile`) and the `account` app
+  (`Account`);
+- `LOGIN_URL = 'login'` in `core/settings/__init__.py`, which expects a URL named `login`
+  that doesn't exist yet;
+- the SMTP `EMAIL_*` settings there, intended for password-reset emails (no credentials are
+  configured yet).
+
+Note the backend is otherwise API-only and the frontend is a separate React app, so login
+will need an API-friendly auth approach (and CORS/CSRF settings to match) rather than
+Django's template-based login views.
 
 ## Tests
 
 `m1/tests.py` is a real `django.test.TestCase` suite, run by `python manage.py test` (from
 `src/`). Each test creates its own rows, so it doesn't depend on the contents of the local DB.
-It covers the per-part lookups in `m1/tasks.py`, `rifle_data`, the `Video` model constraint, and all three API endpoints (`VideoListAPITests`,
+It covers the per-part lookups in `m1/tasks.py`, `rifle_data`, the `Video` model
+constraint, and all three API endpoints (`VideoListAPITests`,
 `SerialNumberLookupAPITests`, `SrsLookupAPITests`). The API tests pin the response shapes
 the React frontend depends on — including that "not found" is a 200 (`{}` for serial
 lookup, `count: 0` for SRS), not a 404 — so if a test there fails after an intentional API
